@@ -10,6 +10,7 @@ import re
 import sqlite3
 import statistics
 from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -214,7 +215,8 @@ def validar_sql(lotes, rolos, resumo):
 
 
 def main():
-    assert hashlib.sha256(BRUTO.read_bytes()).hexdigest() == HASH, "O CSV não corresponde ao snapshot auditado."
+    # O Git no Windows pode trocar LF por CRLF; o hash compara o conteúdo com LF.
+    assert hashlib.sha256(BRUTO.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == HASH, "O CSV não corresponde ao snapshot auditado."
     lotes, log, quarentena, recebidas = limpar(BRUTO)
     rolos = simular_rolos()
     resumo = dict(lotes=resumo_lotes(lotes), rolos=resumo_rolos(rolos), auditoria=dict(
@@ -252,7 +254,8 @@ const {lotes, rolos, resumo} = await new Response(fluxo).json()"""
     banco = SAIDA / "qualidade.sqlite3"
     temporario = banco.with_suffix(".tmp")
     temporario.unlink(missing_ok=True)
-    with sqlite3.connect(temporario) as destino:
+    # closing() libera o arquivo; no Windows, um banco aberto não pode ser renomeado.
+    with closing(sqlite3.connect(temporario)) as destino:
         con.backup(destino)
     temporario.replace(banco)
     print(f"Lotes: {resumo['lotes']['n']} | Rolos simulados: {resumo['rolos']['n']} | SQL e reconciliação conferidos.")
